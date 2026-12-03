@@ -69,7 +69,6 @@ def son_titulos_similares(t1, t2):
     interseccion = palabras1.intersection(palabras2)
     union = palabras1.union(palabras2)
     
-    # Usar similitud de Jaccard (>= 0.75) para evitar fusionar series distintas como "Black Jack" y "Young Black Jack"
     return len(union) > 0 and (len(interseccion) / len(union)) >= 0.75
 
 def sufijo_ordinal(num):
@@ -136,7 +135,6 @@ def buscar_en_jkanime_robusto(query):
         except Exception:
             pass
 
-    # Respaldo directo por slug exacto (ej. "black jack" -> "black-jack")
     slug_directo = re.sub(r"[^a-z0-9]+", "-", normalizar_titulo(q_strip)).strip("-")
     if slug_directo and slug_directo not in vistos:
         try:
@@ -465,43 +463,19 @@ def obtener_episodios_unificados(seleccion):
     eps = set()
     is_completed = True
 
+    # 1. Si existe en TioAnime, tomar sus episodios como base principal
     if seleccion.get("slug_tio"):
         a_tio = tioanime.get_anime(seleccion["slug_tio"])
         if a_tio and a_tio.episodes:
             eps.update(a_tio.episodes)
             is_completed = getattr(a_tio, "is_completed", True)
 
-    if seleccion.get("slug_jk"):
-        slug_actual = seleccion["slug_jk"]
-        slug_base_limpio, temp_inicial = extraer_base_y_temporada(slug_actual)
-        season_idx = temp_inicial or 1
-
-        while slug_actual:
-            a_jk = jkanime.get_anime(slug_actual)
-            if not a_jk or not a_jk.episodes: break
-            offset = max(eps) if eps else 0
-            if offset > 0 and min(a_jk.episodes) == 1 and max(a_jk.episodes) <= offset:
-                eps.update([e + offset for e in a_jk.episodes])
-            else:
-                eps.update(a_jk.episodes)
-
+    # 2. Si NO se obtuvieron episodios de TioAnime (o es exclusivo de JKAnime), usar JKAnime
+    if not eps and seleccion.get("slug_jk"):
+        a_jk = jkanime.get_anime(seleccion["slug_jk"])
+        if a_jk and a_jk.episodes:
+            eps.update(a_jk.episodes)
             is_completed = getattr(a_jk, "is_completed", True)
-            if is_completed and not temp_inicial and not seleccion.get("slug_tio"):
-                break
-            elif is_completed and not temp_inicial:
-                season_idx += 1
-                candidatos = generar_candidatos_temporada(slug_base_limpio, season_idx)
-                encontrado = False
-                for cand in candidatos:
-                    siguiente_info = jkanime.get_anime(cand)
-                    if siguiente_info and siguiente_info.episodes:
-                        slug_actual = cand
-                        encontrado = True
-                        break
-                if not encontrado:
-                    break
-            else:
-                break
 
     lista_eps = sorted(list(eps)) if eps else []
     return lista_eps, is_completed
