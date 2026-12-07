@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TIO-CLI // Web Terminal</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --panel: #161b22;
+      --border: #30363d;
+      --text: #c9d1d9;
+      --muted: #8b949e;
+      --green: #3fb950;
+      --cyan: #58a6ff;
+      --yellow: #d29922;
+      --red: #f85149;
+      --font: "Cascadia Code", "Fira Code", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .terminal {
+      max-width: 960px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+      overflow: hidden;
+    }
+
+    .titlebar {
+      background: #010409;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+    }
+
+    .titlebar strong { color: var(--green); }
+
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: #0d1117;
+    }
+
+    button {
+      font-family: var(--font);
+      font-size: 13px;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+
+    button:hover {
+      border-color: var(--cyan);
+      color: var(--cyan);
+    }
+
+    button.active {
+      border-color: var(--green);
+      color: var(--green);
+      background: rgba(63, 185, 80, 0.1);
+    }
+
+    button.danger:hover {
+      border-color: var(--red);
+      color: var(--red);
+    }
+
+    .content { padding: 18px; }
+
+    .header-box {
+      border-top: 1px dashed var(--border);
+      border-bottom: 1px dashed var(--border);
+      padding: 8px 0;
+      margin-bottom: 16px;
+      color: var(--cyan);
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      font-family: var(--font);
+      font-size: 14px;
+      background: #010409;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      border-radius: 4px;
+      outline: none;
+    }
+
+    input[type="text"]:focus { border-color: var(--cyan); }
+
+    .list-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-bottom: 1px solid rgba(48, 54, 61, 0.5);
+      cursor: pointer;
+      border-radius: 4px;
+    }
+
+    .list-item:hover {
+      background: rgba(88, 166, 255, 0.08);
+    }
+
+    .list-item.playing-server {
+      border: 1px solid var(--green);
+      background: rgba(63, 185, 80, 0.08);
+    }
+
+    .idx { color: var(--muted); margin-right: 8px; }
+    .badge {
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      border: 1px solid var(--border);
+      color: var(--yellow);
+      margin-left: 6px;
+    }
+    .badge.jk { color: var(--cyan); }
+    .badge.both { color: var(--green); }
+
+    .ep-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .ep-btn { text-align: center; }
+    .ep-btn.watched {
+      border-color: var(--green);
+      color: var(--green);
+      font-weight: bold;
+    }
+
+    .player-wrapper {
+      background: #010409;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      margin-bottom: 16px;
+    }
+
+    video {
+      width: 100%;
+      max-height: 540px;
+      background: #000;
+      border-radius: 4px;
+      display: block;
+    }
+
+    .player-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .status-bar {
+      background: #010409;
+      border-top: 1px solid var(--border);
+      padding: 8px 16px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .tag-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      margin: 4px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .tag-pill.selected {
+      border-color: var(--green);
+      color: var(--green);
+    }
+  </style>
+</head>
+<body>
+  <div class="terminal">
+    <div class="titlebar">
+      <span><strong>TIO-CLI</strong> // C:\anime\tio-cli\app.py</span>
+      <span>INLINE PLAYER</span>
+    </div>
+
+    <div class="nav">
+      <button id="nav-watching" class="active" onclick="loadLibrary('watching')">1. ▶️ Continuar viendo</button>
+      <button id="nav-completed" onclick="loadLibrary('completed')">2. 🏁 Animes completados</button>
+      <button id="nav-search" onclick="showSearch()">3. 🔍 Buscar anime</button>
+      <button id="nav-tags" onclick="showTagsManager()">4. 🏷️ Gestionar etiquetas</button>
+      <button onclick="syncOngoing()">🔄 Sincronizar en emisión</button>
+    </div>
+
+    <div class="content" id="view"></div>
+
+    <div class="status-bar" id="status">
+      &gt; Listo. Selecciona una opción del menú superior.
+    </div>
+  </div>
+
+  <script>
+    const view = document.getElementById("view");
+    const statusEl = document.getElementById("status");
+    let currentAnime = null;
+    let currentEpisode = null;
+    let activeHls = null;
+    let activeStreamData = null;
+
+    function destroyActivePlayer() {
+      if (activeHls) {
+        activeHls.destroy();
+        activeHls = null;
+      }
+      const vid = document.getElementById("video-player");
+      if (vid) {
+        vid.pause();
+        vid.removeAttribute("src");
+        vid.load();
+      }
+      activeStreamData = null;
+    }
+
+    function setStatus(msg) {
+      statusEl.textContent = `> ${msg}`;
+    }
+
+    function setActiveNav(id) {
+      document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
+      const el = document.getElementById(id);
+      if (el) el.classList.add("active");
+    }
+
+    async function syncOngoing() {
+      destroyActivePlayer();
+      setStatus("Comprobando nuevos capítulos de series en emisión...");
+      await fetch("/api/sync", { method: "POST" });
+      setStatus("Sincronización completada.");
+      loadLibrary("watching");
+    }
+
+    async function loadLibrary(filter = "watching", tag = "") {
+      destroyActivePlayer();
+      setActiveNav(filter === "completed" ? "nav-completed" : filter === "tag" ? "nav-tags" : "nav-watching");
+      setStatus("Cargando biblioteca...");
+      const res = await fetch(`/api/library?filter=${filter}&tag=${encodeURIComponent(tag)}`);
+      const data = await res.json();
+
+      const titulo = filter === "completed"
+        ? "ANIMES COMPLETADOS"
+        : filter === "tag"
+        ? `ETIQUETA: ${tag.toUpperCase()}`
+        : "CONTINUAR VIENDO";
+
+      let html = `<div class="header-box">========================================<br>${titulo}<br>========================================</div>`;
+
+      if (!data.animes.length) {
+        html += `<p style="color:var(--muted)">📭 No hay animes en esta sección.</p>`;
+        view.innerHTML = html;
+        setStatus("0 elementos.");
+        return;
+      }
+
+      data.animes.forEach((a, idx) => {
+        const ep = a.episode || 0;
+        const tot = a.total_episodes || 0;
+        const done = a.is_completed !== false;
+        const tags = (a.tags || []).length ? ` [${a.tags.join(", ")}]` : "";
+
+        let estado = "";
+        if (tot > 0) {
+          if (!done && ep < tot) estado = `🆕 ¡Nuevos capítulos! (${ep}/${tot})`;
+          else if (!done && ep >= tot) estado = `⏳ En emisión - Al día (${ep}/${tot})`;
+          else if (done && ep >= tot) estado = `🏁 [Cap. Final: ${ep}]`;
+          else estado = `(${ep}/${tot})`;
+        }
+
+        html += `
+          <div class="list-item" onclick="openAnime({ slug: '${a.slug}' })">
+            <div>
+              <span class="idx">${idx + 1}.</span>
+              <span>${a.title || a.slug}</span>
+              <span style="color:var(--yellow)">${tags}</span>
+            </div>
+            <span style="color:var(--green)">${estado}</span>
+          </div>
+        `;
+      });
+
+      view.innerHTML = html;
+      setStatus(`${data.animes.length} anime(s) cargados.`);
+    }
+
+    function showSearch() {
+      destroyActivePlayer();
+      setActiveNav("nav-search");
+      view.innerHTML = `
+        <div class="header-box">========================================<br>BUSCAR ANIME (TIOANIME + JKANIME)<br>========================================</div>
+        <div class="search-bar">
+          <input type="text" id="q" placeholder="Escribe el nombre del anime (ej. Black Jack, Kusuriya)..." onkeydown="if(event.key==='Enter') runSearch()" autofocus />
+          <button onclick="runSearch()">🔍 Buscar</button>
+        </div>
+        <div id="search-results"></div>
+      `;
+      document.getElementById("q").focus();
+      setStatus("Esperando consulta de búsqueda...");
+    }
+
+    async function runSearch() {
+      const q = document.getElementById("q").value.trim();
+      if (!q) return;
+      const box = document.getElementById("search-results");
+      box.innerHTML = `<p style="color:var(--muted)">⏳ Buscando "${q}" en TioAnime y JKAnime...</p>`;
+      setStatus(`Buscando "${q}"...`);
+
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+
+      if (!data.results.length) {
+        box.innerHTML = `<p style="color:var(--red)">❌ No se encontraron resultados.</p>`;
+        setStatus("Sin resultados.");
+        return;
+      }
+
+      let html = "";
+      data.results.forEach((item, idx) => {
+        const isBoth = item.providers.length > 1;
+        const badgeClass = isBoth ? "both" : item.providers[0] === "JKAnime" ? "jk" : "";
+        const label = isBoth ? "[Ambas]" : `[${item.providers[0]}]`;
+        const payload = encodeURIComponent(JSON.stringify(item));
+
+        html += `
+          <div class="list-item" onclick="openAnime(JSON.parse(decodeURIComponent('${payload}')))">
+            <div>
+              <span class="idx">${idx + 1}.</span>
+              <span>${item.title}</span>
+              <span class="badge ${badgeClass}">${label}</span>
+            </div>
+            <span style="color:var(--cyan)">Abrir &gt;</span>
+          </div>
+        `;
+      });
+      box.innerHTML = html;
+      setStatus(`${data.results.length} resultado(s) encontrados.`);
+    }
+
+    async function openAnime(payload) {
+      destroyActivePlayer();
+      setStatus("Cargando ficha y lista de capítulos...");
+      view.innerHTML = `<p style="color:var(--muted)">⏳ Obteniendo episodios...</p>`;
+
+      const res = await fetch("/api/anime/details", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const anime = await res.json();
+      if (anime.error) {
+        view.innerHTML = `<p style="color:var(--red)">❌ ${anime.error}</p>`;
+        return;
+      }
+      currentAnime = anime;
+      renderAnimeDetail();
+    }
+
+    function renderAnimeDetail() {
+      destroyActivePlayer();
+      const a = currentAnime;
+      const maxEp = a.episodes.length ? Math.max(...a.episodes) : 0;
+
+      let tagsHtml = a.global_tags.map(t => {
+        const active = (a.tags || []).includes(t);
+        return `<span class="tag-pill ${active ? 'selected' : ''}" onclick="toggleAnimeTag('${t}')">${active ? '[x]' : '[ ]'} ${t}</span>`;
+      }).join("");
+
+      let epsHtml = a.episodes.map(ep => {
+        const isCurrent = ep === a.watched_episode;
+        return `<button class="ep-btn ${isCurrent ? 'watched' : ''}" onclick="loadServers(${ep})">Cap. ${ep}</button>`;
+      }).join("");
+
+      view.innerHTML = `
+        <div class="header-box">========================================<br>ANIME: ${a.title}<br>========================================</div>
+        <p>
+          📍 Progreso actual: <strong>${a.watched_episode ? `Capítulo ${a.watched_episode} / ${maxEp}` : "Sin iniciar"}</strong>
+          ${a.watched_episode ? `<button style="margin-left:10px" onclick="loadServers(${a.watched_episode})">▶️ Continuar Cap. ${a.watched_episode}</button>` : ""}
+          <button class="danger" style="float:right" onclick="deleteCurrentAnime()">🗑️ Borrar de mi lista</button>
+        </p>
+        <div style="margin: 12px 0;">
+          <div style="color:var(--muted); margin-bottom:4px;">🏷️ Etiquetas (clic para marcar/desmarcar):</div>
+          ${tagsHtml || '<span style="color:var(--muted)">No hay etiquetas creadas aún.</span>'}
+        </div>
+        <div style="color:var(--muted); margin-top:16px;">📋 Selecciona un capítulo:</div>
+        <div class="ep-grid">${epsHtml}</div>
+      `;
+      setStatus(`Ficha cargada: ${a.title} (${maxEp} capítulos).`);
+    }
+
+    async function toggleAnimeTag(tag) {
+      const tags = new Set(currentAnime.tags || []);
+      if (tags.has(tag)) tags.delete(tag);
+      else tags.add(tag);
+
+      const list = Array.from(tags);
+      await fetch("/api/anime/tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: currentAnime.slug_principal, tags: list })
+      });
+      currentAnime.tags = list;
+      renderAnimeDetail();
+    }
+
+    async function deleteCurrentAnime() {
+      if (!confirm(`¿Eliminar "${currentAnime.title}" de tu historial y listas?`)) return;
+      await fetch("/api/anime/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: currentAnime.slug_principal })
+      });
+      setStatus(`"${currentAnime.title}" eliminado.`);
+      loadLibrary("watching");
+    }
+
+    async function loadServers(episode) {
+      destroyActivePlayer();
+      currentEpisode = episode;
+      const a = currentAnime;
+      const maxEp = a.episodes.length ? Math.max(...a.episodes) : 0;
+
+      setStatus(`Obteniendo servidores para ${a.title} - Cap. ${episode}...`);
+      view.innerHTML = `<p style="color:var(--muted)">⏳ Extrayendo servidores disponibles para Cap. ${episode}...</p>`;
+
+      const res = await fetch("/api/servers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slug_tio: a.slug_tio,
+          slug_jk: a.slug_jk,
+          title: a.title,
+          episode: episode,
+          total_episodes: maxEp,
+          is_completed: a.is_completed
+        })
+      });
+      const data = await res.json();
+      currentAnime.watched_episode = episode;
+
+      const idx = a.episodes.indexOf(episode);
+      const prevEp = idx > 0 ? a.episodes[idx - 1] : null;
+      const nextEp = idx < a.episodes.length - 1 ? a.episodes[idx + 1] : null;
+
+      let serversHtml = "";
+      if (!data.servers.length) {
+        serversHtml = `<p style="color:var(--red)">❌ No hay servidores reproducibles disponibles para este capítulo.</p>`;
+      } else {
+        data.servers.forEach((s, i) => {
+          const payload = encodeURIComponent(JSON.stringify(s));
+          serversHtml += `
+            <div class="list-item" id="srv-row-${i}" onclick="playServerInline(${i}, JSON.parse(decodeURIComponent('${payload}')))">
+              <div><span class="idx">${i + 1}.</span> 🟢 ${s.name}</div>
+              <span style="color:var(--green)">▶ Reproducir aquí</span>
+            </div>
+          `;
+        });
+      }
+
+      view.innerHTML = `
+        <div class="header-box">========================================<br>${a.title} — CAPÍTULO ${episode} / ${maxEp}<br>========================================</div>
+        <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+          <button onclick="renderAnimeDetail()">↩️ Volver a capítulos</button>
+          ${prevEp ? `<button onclick="loadServers(${prevEp})">◀️ Cap. ${prevEp}</button>` : ""}
+          ${nextEp ? `<button onclick="loadServers(${nextEp})">▶️ Cap. ${nextEp}</button>` : ""}
+        </div>
+
+        <div class="player-wrapper" id="player-box" style="display:none;">
+          <video id="video-player" controls playsinline></video>
+          <div class="player-meta">
+            <span id="player-label">Servidor activo</span>
+            <button onclick="openExternalMpv()">🖥️ Abrir este stream en MPV</button>
+          </div>
+        </div>
+
+        <div style="color:var(--muted); margin-bottom:6px;">Selecciona un servidor:</div>
+        ${serversHtml}
+      `;
+      setStatus(`${data.servers.length} servidor(es) listos para Cap. ${episode}.`);
+
+      // Auto-iniciar el primer servidor disponible si existe
+      if (data.servers.length > 0) {
+        playServerInline(0, data.servers[0]);
+      }
+    }
+
+    async function playServerInline(rowIndex, server) {
+      document.querySelectorAll(".list-item").forEach(el => el.classList.remove("playing-server"));
+      const row = document.getElementById(`srv-row-${rowIndex}`);
+      if (row) row.classList.add("playing-server");
+
+      setStatus(`Extrayendo video de ${server.name}...`);
+      const res = await fetch("/api/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(server)
+      });
+      const data = await res.json();
+
+      if (!data.ok) {
+        setStatus(`Error en ${server.name}: ${data.error}`);
+        alert(`❌ ${data.error}\nPrueba seleccionando otro servidor de la lista.`);
+        return;
+      }
+
+      destroyActivePlayer();
+      activeStreamData = data;
+
+      const playerBox = document.getElementById("player-box");
+      const video = document.getElementById("video-player");
+      const label = document.getElementById("player-label");
+
+      playerBox.style.display = "block";
+      label.textContent = `🟢 Reproduciendo: ${server.name}`;
+
+      if (data.is_hls && window.Hls && Hls.isSupported()) {
+        activeHls = new Hls({
+          maxBufferLength: 60,
+          maxMaxBufferLength: 180
+        });
+        activeHls.loadSource(data.proxied_url);
+        activeHls.attachMedia(video);
+        activeHls.on(Hls.Events.MANIFEST_PARSED, () => {
+          video.play().catch(() => {});
+        });
+        activeHls.on(Hls.Events.ERROR, (event, errData) => {
+          if (errData.fatal) {
+            setStatus(`Error de stream HLS en ${server.name}. Prueba otro servidor o MPV.`);
+          }
+        });
+      } else {
+        video.src = data.proxied_url;
+        video.play().catch(() => {});
+      }
+
+      setStatus(`Reproduciendo en la pestaña: ${server.name}`);
+    }
+
+    async function openExternalMpv() {
+      if (!activeStreamData) return;
+      const vid = document.getElementById("video-player");
+      if (vid) vid.pause();
+      setStatus("Abriendo stream actual en MPV...");
+      await fetch("/api/play_mpv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(activeStreamData)
+      });
+    }
+
+    async function showTagsManager() {
+      destroyActivePlayer();
+      setActiveNav("nav-tags");
+      const res = await fetch("/api/library?filter=watching");
+      const data = await res.json();
+
+      let listHtml = data.tags.map((t, i) => `
+        <div class="list-item">
+          <div onclick="loadLibrary('tag', '${t}')" style="flex:1">
+            <span class="idx">${i + 1}.</span> 🏷️ ${t} <span style="color:var(--muted)">(clic para filtrar animes)</span>
+          </div>
+          <button class="danger" onclick="deleteGlobalTag('${t}')">🗑️ Eliminar</button>
+        </div>
+      `).join("");
+
+      view.innerHTML = `
+        <div class="header-box">========================================<br>GESTIONAR ETIQUETAS<br>========================================</div>
+        <div class="search-bar">
+          <input type="text" id="new-tag" placeholder="Nombre de la nueva etiqueta..." onkeydown="if(event.key==='Enter') createTag()" />
+          <button onclick="createTag()">➕ Crear etiqueta</button>
+        </div>
+        ${listHtml || '<p style="color:var(--muted)">📭 No hay etiquetas creadas todavía.</p>'}
+      `;
+      setStatus(`${data.tags.length} etiqueta(s) globales.`);
+    }
+
+    async function createTag() {
+      const input = document.getElementById("new-tag");
+      const name = input.value.trim();
+      if (!name) return;
+      await fetch("/api/tags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      showTagsManager();
+    }
+
+    async function deleteGlobalTag(name) {
+      if (!confirm(`¿Eliminar la etiqueta "${name}"?`)) return;
+      await fetch("/api/tags", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      showTagsManager();
+    }
+
+    loadLibrary("watching");
+  </script>
+</body>
+</html>
