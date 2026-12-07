@@ -22,7 +22,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 20px;
+      padding: 16px;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
@@ -154,7 +154,7 @@
 
     .ep-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(105px, 1fr));
       gap: 8px;
       margin-top: 12px;
     }
@@ -220,8 +220,8 @@
 <body>
   <div class="terminal">
     <div class="titlebar">
-      <span><strong>TIO-CLI</strong> // C:\anime\tio-cli\app.py</span>
-      <span>INLINE PLAYER</span>
+      <span><strong>TIO-CLI</strong> // WEB STREAM</span>
+      <span>CLOUD READY</span>
     </div>
 
     <div class="nav">
@@ -229,7 +229,6 @@
       <button id="nav-completed" onclick="loadLibrary('completed')">2. 🏁 Animes completados</button>
       <button id="nav-search" onclick="showSearch()">3. 🔍 Buscar anime</button>
       <button id="nav-tags" onclick="showTagsManager()">4. 🏷️ Gestionar etiquetas</button>
-      <button onclick="syncOngoing()">🔄 Sincronizar en emisión</button>
     </div>
 
     <div class="content" id="view"></div>
@@ -243,9 +242,51 @@
     const view = document.getElementById("view");
     const statusEl = document.getElementById("status");
     let currentAnime = null;
-    let currentEpisode = null;
     let activeHls = null;
     let activeStreamData = null;
+
+    // --- PERSISTENCIA EN LOCALSTORAGE (Compatible con Vercel Serverless) ---
+    function getLocalWatching() {
+      try {
+        return JSON.parse(localStorage.getItem("tio_watching") || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function saveLocalWatching(map) {
+      localStorage.setItem("tio_watching", JSON.stringify(map));
+    }
+
+    function getLocalTags() {
+      try {
+        return JSON.parse(localStorage.getItem("tio_tags") || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function saveLocalTags(tags) {
+      localStorage.setItem("tio_tags", JSON.stringify(tags));
+    }
+
+    function upsertLocalAnime(animeObj, episode) {
+      const db = getLocalWatching();
+      const slug = animeObj.slug_principal;
+      const prev = db[slug] || {};
+      const maxEp = animeObj.episodes && animeObj.episodes.length ? Math.max(...animeObj.episodes) : (prev.total_episodes || 0);
+      db[slug] = {
+        slug: slug,
+        slug_tio: animeObj.slug_tio || prev.slug_tio || null,
+        slug_jk: animeObj.slug_jk || prev.slug_jk || null,
+        title: animeObj.title || prev.title || slug,
+        episode: episode,
+        total_episodes: maxEp,
+        is_completed: animeObj.is_completed !== undefined ? animeObj.is_completed : true,
+        tags: prev.tags || animeObj.tags || []
+      };
+      saveLocalWatching(db);
+    }
 
     function destroyActivePlayer() {
       if (activeHls) {
@@ -271,20 +312,20 @@
       if (el) el.classList.add("active");
     }
 
-    async function syncOngoing() {
-      destroyActivePlayer();
-      setStatus("Comprobando nuevos capítulos de series en emisión...");
-      await fetch("/api/sync", { method: "POST" });
-      setStatus("Sincronización completada.");
-      loadLibrary("watching");
-    }
-
-    async function loadLibrary(filter = "watching", tag = "") {
+    function loadLibrary(filter = "watching", tag = "") {
       destroyActivePlayer();
       setActiveNav(filter === "completed" ? "nav-completed" : filter === "tag" ? "nav-tags" : "nav-watching");
-      setStatus("Cargando biblioteca...");
-      const res = await fetch(`/api/library?filter=${filter}&tag=${encodeURIComponent(tag)}`);
-      const data = await res.json();
+
+      const all = Object.values(getLocalWatching());
+      let list = [];
+
+      if (filter === "completed") {
+        list = all.filter(a => a.is_completed !== false && a.total_episodes > 0 && a.episode >= a.total_episodes);
+      } else if (filter === "tag" && tag) {
+        list = all.filter(a => (a.tags || []).includes(tag));
+      } else {
+        list = all.filter(a => !(a.is_completed !== false && a.total_episodes > 0 && a.episode >= a.total_episodes));
+      }
 
       const titulo = filter === "completed"
         ? "ANIMES COMPLETADOS"
@@ -294,14 +335,14 @@
 
       let html = `<div class="header-box">========================================<br>${titulo}<br>========================================</div>`;
 
-      if (!data.animes.length) {
-        html += `<p style="color:var(--muted)">📭 No hay animes en esta sección.</p>`;
+      if (!list.length) {
+        html += `<p style="color:var(--muted)">📭 No hay animes en esta sección. Usa "3. 🔍 Buscar anime" para empezar.</p>`;
         view.innerHTML = html;
         setStatus("0 elementos.");
         return;
       }
 
-      data.animes.forEach((a, idx) => {
+      list.forEach((a, idx) => {
         const ep = a.episode || 0;
         const tot = a.total_episodes || 0;
         const done = a.is_completed !== false;
@@ -315,8 +356,15 @@
           else estado = `(${ep}/${tot})`;
         }
 
+        const payload = encodeURIComponent(JSON.stringify({
+          slug: a.slug,
+          slug_tio: a.slug_tio,
+          slug_jk: a.slug_jk,
+          title: a.title
+        }));
+
         html += `
-          <div class="list-item" onclick="openAnime({ slug: '${a.slug}' })">
+          <div class="list-item" onclick="openAnime(JSON.parse(decodeURIComponent('${payload}')))">
             <div>
               <span class="idx">${idx + 1}.</span>
               <span>${a.title || a.slug}</span>
@@ -328,7 +376,7 @@
       });
 
       view.innerHTML = html;
-      setStatus(`${data.animes.length} anime(s) cargados.`);
+      setStatus(`${list.length} anime(s) cargados.`);
     }
 
     function showSearch() {
@@ -399,6 +447,12 @@
         view.innerHTML = `<p style="color:var(--red)">❌ ${anime.error}</p>`;
         return;
       }
+
+      const saved = getLocalWatching()[anime.slug_principal];
+      if (saved) {
+        anime.watched_episode = saved.episode;
+        anime.tags = saved.tags || [];
+      }
       currentAnime = anime;
       renderAnimeDetail();
     }
@@ -407,8 +461,9 @@
       destroyActivePlayer();
       const a = currentAnime;
       const maxEp = a.episodes.length ? Math.max(...a.episodes) : 0;
+      const globalTags = getLocalTags();
 
-      let tagsHtml = a.global_tags.map(t => {
+      let tagsHtml = globalTags.map(t => {
         const active = (a.tags || []).includes(t);
         return `<span class="tag-pill ${active ? 'selected' : ''}" onclick="toggleAnimeTag('${t}')">${active ? '[x]' : '[ ]'} ${t}</span>`;
       }).join("");
@@ -435,35 +490,36 @@
       setStatus(`Ficha cargada: ${a.title} (${maxEp} capítulos).`);
     }
 
-    async function toggleAnimeTag(tag) {
+    function toggleAnimeTag(tag) {
       const tags = new Set(currentAnime.tags || []);
       if (tags.has(tag)) tags.delete(tag);
       else tags.add(tag);
 
       const list = Array.from(tags);
-      await fetch("/api/anime/tags", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug: currentAnime.slug_principal, tags: list })
-      });
       currentAnime.tags = list;
+
+      const db = getLocalWatching();
+      if (!db[currentAnime.slug_principal]) {
+        upsertLocalAnime(currentAnime, currentAnime.watched_episode || 0);
+      }
+      const updatedDb = getLocalWatching();
+      updatedDb[currentAnime.slug_principal].tags = list;
+      saveLocalWatching(updatedDb);
+
       renderAnimeDetail();
     }
 
-    async function deleteCurrentAnime() {
+    function deleteCurrentAnime() {
       if (!confirm(`¿Eliminar "${currentAnime.title}" de tu historial y listas?`)) return;
-      await fetch("/api/anime/delete", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug: currentAnime.slug_principal })
-      });
+      const db = getLocalWatching();
+      delete db[currentAnime.slug_principal];
+      saveLocalWatching(db);
       setStatus(`"${currentAnime.title}" eliminado.`);
       loadLibrary("watching");
     }
 
     async function loadServers(episode) {
       destroyActivePlayer();
-      currentEpisode = episode;
       const a = currentAnime;
       const maxEp = a.episodes.length ? Math.max(...a.episodes) : 0;
 
@@ -484,6 +540,7 @@
       });
       const data = await res.json();
       currentAnime.watched_episode = episode;
+      upsertLocalAnime(currentAnime, episode);
 
       const idx = a.episodes.indexOf(episode);
       const prevEp = idx > 0 ? a.episodes[idx - 1] : null;
@@ -504,6 +561,8 @@
         });
       }
 
+      const mpvBtn = a.is_vercel ? "" : `<button onclick="openExternalMpv()">🖥️ Abrir en MPV</button>`;
+
       view.innerHTML = `
         <div class="header-box">========================================<br>${a.title} — CAPÍTULO ${episode} / ${maxEp}<br>========================================</div>
         <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
@@ -516,7 +575,7 @@
           <video id="video-player" controls playsinline></video>
           <div class="player-meta">
             <span id="player-label">Servidor activo</span>
-            <button onclick="openExternalMpv()">🖥️ Abrir este stream en MPV</button>
+            ${mpvBtn}
           </div>
         </div>
 
@@ -525,7 +584,6 @@
       `;
       setStatus(`${data.servers.length} servidor(es) listos para Cap. ${episode}.`);
 
-      // Auto-iniciar el primer servidor disponible si existe
       if (data.servers.length > 0) {
         playServerInline(0, data.servers[0]);
       }
@@ -572,7 +630,7 @@
         });
         activeHls.on(Hls.Events.ERROR, (event, errData) => {
           if (errData.fatal) {
-            setStatus(`Error de stream HLS en ${server.name}. Prueba otro servidor o MPV.`);
+            setStatus(`Error de stream HLS en ${server.name}. Prueba otro servidor.`);
           }
         });
       } else {
@@ -595,13 +653,12 @@
       });
     }
 
-    async function showTagsManager() {
+    function showTagsManager() {
       destroyActivePlayer();
       setActiveNav("nav-tags");
-      const res = await fetch("/api/library?filter=watching");
-      const data = await res.json();
+      const tags = getLocalTags();
 
-      let listHtml = data.tags.map((t, i) => `
+      let listHtml = tags.map((t, i) => `
         <div class="list-item">
           <div onclick="loadLibrary('tag', '${t}')" style="flex:1">
             <span class="idx">${i + 1}.</span> 🏷️ ${t} <span style="color:var(--muted)">(clic para filtrar animes)</span>
@@ -618,28 +675,34 @@
         </div>
         ${listHtml || '<p style="color:var(--muted)">📭 No hay etiquetas creadas todavía.</p>'}
       `;
-      setStatus(`${data.tags.length} etiqueta(s) globales.`);
+      setStatus(`${tags.length} etiqueta(s) globales.`);
     }
 
-    async function createTag() {
+    function createTag() {
       const input = document.getElementById("new-tag");
-      const name = input.value.trim();
-      if (!name) return;
-      await fetch("/api/tags", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name })
-      });
+      const raw = input.value.trim();
+      if (!raw) return;
+      const formatted = raw.charAt(0).toUpperCase() + raw.slice(1);
+      const tags = getLocalTags();
+      if (!tags.includes(formatted)) {
+        tags.push(formatted);
+        saveLocalTags(tags);
+      }
       showTagsManager();
     }
 
-    async function deleteGlobalTag(name) {
+    function deleteGlobalTag(name) {
       if (!confirm(`¿Eliminar la etiqueta "${name}"?`)) return;
-      await fetch("/api/tags", {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name })
+      const tags = getLocalTags().filter(t => t !== name);
+      saveLocalTags(tags);
+
+      const db = getLocalWatching();
+      Object.keys(db).forEach(slug => {
+        if (db[slug].tags) {
+          db[slug].tags = db[slug].tags.filter(t => t !== name);
+        }
       });
+      saveLocalWatching(db);
       showTagsManager();
     }
 

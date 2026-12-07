@@ -1,68 +1,97 @@
-import os
 import json
+import os
 
-DATA_FILE = os.path.join("data", "watching.json")
+# En Vercel solo /tmp tiene permisos de escritura; en local usa ./data
+if os.environ.get("VERCEL"):
+    DATA_DIR = "/tmp/data"
+else:
+    DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 
-def _load():
-    if not os.path.exists("data"):
-        os.makedirs("data")
-    if not os.path.exists(DATA_FILE):
-        return {}
+os.makedirs(DATA_DIR, exist_ok=True)
+
+WATCHING_FILE = os.path.join(DATA_DIR, "watching.json")
+TAGS_FILE = os.path.join(DATA_DIR, "tags.json")
+
+
+def _load_json(path, default):
+    if not os.path.exists(path):
+        return default
     try:
-        with open(DATA_FILE, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
     except Exception:
-        return {}
+        return default
 
-def _save(data):
-    if not os.path.exists("data"):
-        os.makedirs("data")
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
 
-def get(slug):
-    return _load().get(slug)
+def _save_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
 
 def all_anime():
-    data = _load()
-    return [{"slug": k, **v} for k, v in data.items()]
+    data = _load_json(WATCHING_FILE, {})
+    return list(data.values())
 
-def update(slug, title, episode, total_episodes=0, is_completed=False):
-    data = _load()
-    entry = data.get(slug, {
-        "title": title,
+
+def get(slug):
+    data = _load_json(WATCHING_FILE, {})
+    return data.get(slug)
+
+
+def update(slug, title, episode, total_episodes=0, is_completed=True):
+    data = _load_json(WATCHING_FILE, {})
+    prev = data.get(slug, {})
+    data[slug] = {
+        "slug": slug,
+        "title": title or prev.get("title", slug),
         "episode": episode,
-        "tags": [],
-        "total_episodes": total_episodes,
-        "is_completed": is_completed
-    })
-    
-    entry["title"] = title
-    entry["episode"] = episode
-    if total_episodes > 0:
-        entry["total_episodes"] = max(entry.get("total_episodes", 0), total_episodes)
-    entry["is_completed"] = is_completed
-    
-    data[slug] = entry
-    _save(data)
+        "total_episodes": max(total_episodes, prev.get("total_episodes", 0)),
+        "is_completed": is_completed,
+        "tags": prev.get("tags", []),
+    }
+    _save_json(WATCHING_FILE, data)
 
-def add_tag(slug, tag):
-    data = _load()
+
+def sync_anime_status(slug, total_episodes, is_completed):
+    data = _load_json(WATCHING_FILE, {})
     if slug in data:
-        tags = set(data[slug].get("tags", []))
-        tags.add(tag.strip().title())
-        data[slug]["tags"] = list(tags)
-        _save(data)
+        data[slug]["total_episodes"] = total_episodes
+        data[slug]["is_completed"] = is_completed
+        _save_json(WATCHING_FILE, data)
 
-def remove_tag(slug, tag):
-    data = _load()
-    if slug in data and "tags" in data[slug]:
-        data[slug]["tags"] = [t for t in data[slug]["tags"] if t.lower() != tag.lower()]
-        _save(data)
 
-def get_all_tags():
-    data = _load()
-    tags = set()
-    for item in data.values():
-        tags.update(item.get("tags", []))
-    return sorted(list(tags))
+def remove(slug):
+    data = _load_json(WATCHING_FILE, {})
+    if slug in data:
+        del data[slug]
+        _save_json(WATCHING_FILE, data)
+
+
+def get_global_tags():
+    return _load_json(TAGS_FILE, [])
+
+
+def create_global_tag(name):
+    tags = get_global_tags()
+    formatted = name.strip().title()
+    if formatted and formatted not in tags:
+        tags.append(formatted)
+        _save_json(TAGS_FILE, tags)
+
+
+def delete_global_tag(name):
+    tags = [t for t in get_global_tags() if t != name]
+    _save_json(TAGS_FILE, tags)
+    data = _load_json(WATCHING_FILE, {})
+    for slug in data:
+        if "tags" in data[slug] and name in data[slug]["tags"]:
+            data[slug]["tags"] = [t for t in data[slug]["tags"] if t != name]
+    _save_json(WATCHING_FILE, data)
+
+
+def set_anime_tags(slug, tags):
+    data = _load_json(WATCHING_FILE, {})
+    if slug in data:
+        data[slug]["tags"] = tags
+        _save_json(WATCHING_FILE, data)

@@ -8,7 +8,6 @@ from library import (
     all_anime, get, update, sync_anime_status, remove,
     get_global_tags, create_global_tag, delete_global_tag, set_anime_tags
 )
-from player import play
 from providers.resolvers import resolve
 
 from main import (
@@ -20,7 +19,10 @@ from main import (
     verificar_nuevos_capitulos,
 )
 
-app = Flask(__name__)
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, "templates"))
+
+IS_VERCEL = bool(os.environ.get("VERCEL"))
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -158,6 +160,7 @@ def api_anime_details():
         "watched_episode": progreso.get("episode"),
         "tags": progreso.get("tags", []),
         "global_tags": get_global_tags(),
+        "is_vercel": IS_VERCEL,
     })
 
 
@@ -191,7 +194,6 @@ def api_servers():
 
 @app.route("/api/resolve", methods=["POST"])
 def api_resolve():
-    """Resuelve el enlace directo (.m3u8 o .mp4) y devuelve la URL lista para el reproductor web."""
     data = request.json or {}
     name = data.get("name", "")
     url_embed = data.get("url", "")
@@ -224,7 +226,6 @@ def api_resolve():
 
 @app.route("/api/proxy")
 def api_proxy():
-    """Proxy transparente con Referer, Range y reescritura de manifiestos HLS (.m3u8)."""
     target_url = unquote(request.args.get("url", ""))
     referer = unquote(request.args.get("ref", "https://jkanime.net/"))
 
@@ -249,14 +250,12 @@ def api_proxy():
         or "mpegurl" in content_type.lower()
     )
 
-    # Si es un manifiesto HLS (.m3u8), reescribir sus líneas para que cada segmento .ts pase por el proxy
     if is_m3u8:
         text = upstream.text
         rewritten_lines = []
         for line in text.splitlines():
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
-                # Reescribir URI="..." dentro de etiquetas como #EXT-X-KEY o #EXT-X-MAP
                 if 'URI="' in stripped:
                     parts = stripped.split('URI="')
                     new_line = parts[0]
@@ -281,7 +280,6 @@ def api_proxy():
             headers={"Access-Control-Allow-Origin": "*"},
         )
 
-    # Para archivos MP4 o segmentos .ts, hacer streaming directo soportando adelantado (Range)
     resp_headers = {
         "Access-Control-Allow-Origin": "*",
         "Accept-Ranges": upstream.headers.get("Accept-Ranges", "bytes"),
@@ -300,7 +298,9 @@ def api_proxy():
 
 @app.route("/api/play_mpv", methods=["POST"])
 def api_play_mpv():
-    """Respaldo opcional para abrir el enlace en MPV externo."""
+    if IS_VERCEL:
+        return jsonify({"ok": False, "error": "MPV local no disponible en despliegue nube (Vercel)."})
+    from player import play
     data = request.json or {}
     stream_url = data.get("stream_url")
     ref = data.get("referer") or "https://jkanime.net/"
